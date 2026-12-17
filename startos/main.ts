@@ -1,19 +1,67 @@
-import { FileHelper } from '@start9labs/start-sdk'
+import { FileHelper, T, utils } from '@start9labs/start-sdk'
 import {
   gRPCHostId as lndGrpcHostId,
   gRPCPort as lndGrpcPort,
 } from 'lnd-startos/startos/interfaces'
 import { i18n } from './i18n'
-import { dependencies } from './dependencies'
+import { dependencies, lndSyncCheck } from './dependencies'
 import { sdk } from './sdk'
 import { daemon_settings } from './fileModels/settings'
 import { lndCredPaths, lndMount } from './utils'
 
+function lndWaitMessage(status: T.StatusInfo | null) {
+  if (!status) return i18n('Install LND to run Mostro')
+  if (status.desired.main === 'stopped') return i18n('Start LND to run Mostro')
+  if (!status.started) return i18n('Waiting for LND to start')
+  return i18n('Waiting for LND to finish syncing')
+}
+
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting Mostro!'))
 
-  const depResult = await dependencies.check(effects)
-  depResult.throwIfNotSatisfied()
+  const lndStatus = sdk.getStatus(effects, { packageId: 'lnd' })
+  const lndRunning = await utils.Watchable.combine(
+    effects,
+    [lndStatus],
+    ([status]) => Boolean(status?.started),
+  ).const()
+  const depResult = lndRunning ? await dependencies.check(effects) : null
+
+  // LND sync gates startup only; a sync dip alone never stops mostrod.
+  if (
+    !depResult ||
+    !depResult.runningSatisfied('lnd') ||
+    !depResult.healthCheckSatisfied('lnd')
+  ) {
+    if (lndRunning) {
+      void lndStatus
+        .waitFor(
+          (status) =>
+            !!status?.started &&
+            status.health[lndSyncCheck]?.result === 'success',
+        )
+        .then(() => {
+          if (effects.isInContext) effects.constRetry?.()
+        })
+        .catch((error) => {
+          if (effects.isInContext) console.error('LND sync watch failed', error)
+        })
+    }
+
+    return sdk.Daemons.of(effects).addHealthCheck('lnd', {
+      ready: {
+        display: i18n('LND'),
+        fn: async () => ({
+          result: 'starting',
+          waiting: true,
+          message: lndWaitMessage(await lndStatus.once()),
+        }),
+      },
+      requires: [],
+    })
+  }
+
+  depResult.throwIfNotSatisfied('lnd')
 
   // LND's gRPC over the bridge — LND's StartOS-issued cert covers the bridge
   // address, so mostro pins it (read via the idmap mount) and connects there.

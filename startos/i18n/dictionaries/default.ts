@@ -197,6 +197,11 @@ const dict = {
   'Pegged Codes': 229,
   'Pegged codes this node quotes when enabled': 230,
   'A provider with a custom only list cannot also have exclusions. Leave its exclusions empty to preserve the only list.': 231,
+  LND: 232,
+  'Install LND to run Mostro': 233,
+  'Start LND to run Mostro': 234,
+  'Waiting for LND to start': 235,
+  'Waiting for LND to finish syncing': 236,
 } as const
 
 /**
