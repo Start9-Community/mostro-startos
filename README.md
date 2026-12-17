@@ -99,7 +99,7 @@ One, and it is required.
 
 **This package uses LND's admin macaroon**, which it needs to create hold invoices, settle and cancel them, and pay out. Anyone with control of this service has spending control of the node.
 
-`main` also checks the dependency itself at start and refuses to come up unsatisfied, rather than starting into a broken state.
+**Mostro waits for LND rather than starting into a broken state.** Until LND is running and its `sync-progress` check passes, `main` launches nothing and shows only the **LND** health check, which says what it is waiting for: LND to be installed, started, or synced. mostrod then starts by itself, with no restart of the service. Stopping LND sends Mostro back to waiting. A dip in LND's sync does not itself restart mostrod. Mostro refuses to launch against an LND outside the supported version range.
 
 ## Network Access and Interfaces
 
@@ -207,13 +207,14 @@ They are raised independently, so an install that has one and not the other show
 
 ## Health Checks
 
-One check, on the only daemon.
+One check, on the only daemon, or, while Mostro waits for LND, one check in its place.
 
-| Check     | Displayed as    | Method                          |
-| --------- | --------------- | ------------------------------- |
-| `primary` | "Mostro Daemon" | The admin RPC port is listening |
+| Check     | Displayed as    | Method                                                                     |
+| --------- | --------------- | -------------------------------------------------------------------------- |
+| `primary` | "Mostro Daemon" | The admin RPC port is listening                                            |
+| `lnd`     | "LND"           | Shown only while waiting for LND; always waiting, its message says on what |
 
-**It reports that the daemon started, not that it is trading.** Mostro binds its local admin RPC once it has come up; whether it is connected to its relays, whether LND is answering, and whether orders are being published are all invisible to this check and visible in the service logs.
+**`primary` reports that the daemon started, not that it is trading.** Mostro binds its local admin RPC once it has come up; whether it is connected to its relays, whether LND is answering, and whether orders are being published are all invisible to this check and visible in the service logs.
 
 There is no interface to test, so there is nothing more to observe from outside.
 
