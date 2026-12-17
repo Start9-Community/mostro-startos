@@ -1,3 +1,4 @@
+import { FileHelper } from '@start9labs/start-sdk'
 import {
   gRPCHostId as lndGrpcHostId,
   gRPCPort as lndGrpcPort,
@@ -68,12 +69,17 @@ export const main = sdk.setupMain(async ({ effects }) => {
       idmap: [{ fromId: 0, toId: 1000 }],
     })
 
-  const mostroSub = sdk.SubContainer.of(
+  const mostroSub = await sdk.SubContainer.eager(
     effects,
     { imageId: 'mostro' },
     mainMount,
     'mostro-sub',
   )
+
+  // mostrod loads LND's cert once and never reloads it; LND reissues it when its addresses change.
+  await FileHelper.string(`${mostroSub.rootfs}${lndCredPaths.cert}`)
+    .read()
+    .const(effects)
 
   return sdk.Daemons.of(effects)
     .addOneshot('prepare-runtime', {

@@ -83,7 +83,7 @@ Five settings are **written by the package rather than the user**:
 - **`allow_node_change`**, pinned false. Turning it on with open escrow is unsafe; it is not a user toggle.
 - **`transport`**, pinned to `nip44`. Protocol v1 gift-wrap was removed in Mostro 0.19; a leftover `"gift-wrap"` value refuses to start.
 
-The settings file is read reactively, so any action that changes it restarts the daemon.
+The settings file is read reactively, so any action that changes it restarts the daemon. LND's `tls.cert` on the dependency mount is read reactively too: mostrod loads it once, and LND reissues it whenever its addresses change, so a new certificate restarts the daemon.
 
 **The Nostr key is validated before it is stored.** The package decodes the bech32 itself and checks that it is a well-formed 32-byte `nsec`, because a mistyped key is otherwise accepted by the form and then crash-loops the daemon.
 
