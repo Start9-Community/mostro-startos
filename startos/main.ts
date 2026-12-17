@@ -1,4 +1,4 @@
-import { FileHelper } from '@start9labs/start-sdk'
+import { FileHelper, T, utils } from '@start9labs/start-sdk'
 import {
   gRPCHostId as lndGrpcHostId,
   gRPCPort as lndGrpcPort,
@@ -12,6 +12,43 @@ import { lndCredPaths, lndMount } from './utils'
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting Mostro!'))
 
+  const lndStatus = (pick: (s: T.StatusInfo) => boolean) =>
+    utils.Watchable.combine(
+      effects,
+      [sdk.getStatus(effects, { packageId: 'lnd' })],
+      ([s]) => !!s?.started && pick(s),
+    )
+  const lndSynced = lndStatus(
+    (s) => s.health['sync-progress']?.result === 'success',
+  )
+  // Start once LND is synced; after that, restart only when LND stops, not when its sync dips.
+  if (
+    !(await lndStatus(() => true).const()) ||
+    !((await lndSynced.once()) || (await lndSynced.const()))
+  ) {
+    return sdk.Daemons.of(effects).addHealthCheck('lnd', {
+      ready: {
+        display: i18n('LND'),
+        fn: async () => {
+          const s = await sdk.getStatus(effects, { packageId: 'lnd' }).once()
+          return {
+            result: 'starting',
+            waiting: true,
+            message: !s
+              ? i18n('Install LND to run Mostro')
+              : s.desired.main === 'stopped'
+                ? i18n('Start LND to run Mostro')
+                : !s.started
+                  ? i18n('Waiting for LND to start')
+                  : i18n('Waiting for LND to finish syncing'),
+          }
+        },
+      },
+      requires: [],
+    })
+  }
+
+  // LND is running and synced here, so this refuses only an LND outside the version range.
   const depResult = await dependencies.check(effects)
   depResult.throwIfNotSatisfied()
 
