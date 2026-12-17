@@ -99,7 +99,7 @@ One, and it is required.
 
 **This package uses LND's admin macaroon**, which it needs to create hold invoices, settle and cancel them, and pay out. Anyone with control of this service has spending control of the node.
 
-**Mostro waits for LND rather than starting into a broken state.** Until LND is running and its `sync-progress` check passes, `main` launches nothing and shows only the **LND** health check, which says what it is waiting for: LND to be installed, started, or synced. mostrod then starts by itself, with no restart of the service. Once mostrod runs, only LND stopping sends it back to waiting; a later dip in LND's sync leaves it running. An LND outside the version range refuses the start.
+**Mostro waits for LND rather than starting into a broken state.** Until LND is running and its `sync-progress` check passes, `main` launches nothing and shows only the **LND** health check, which says what it is waiting for: LND to be installed, started, or synced. mostrod then starts by itself, with no restart of the service. Stopping LND sends Mostro back to waiting. A dip in LND's sync does not itself restart mostrod. Mostro refuses to launch against an LND outside the supported version range.
 
 ## Network Access and Interfaces
 

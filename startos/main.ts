@@ -4,53 +4,64 @@ import {
   gRPCPort as lndGrpcPort,
 } from 'lnd-startos/startos/interfaces'
 import { i18n } from './i18n'
-import { dependencies } from './dependencies'
+import { dependencies, lndSyncCheck } from './dependencies'
 import { sdk } from './sdk'
 import { daemon_settings } from './fileModels/settings'
 import { lndCredPaths, lndMount } from './utils'
 
+function lndWaitMessage(status: T.StatusInfo | null) {
+  if (!status) return i18n('Install LND to run Mostro')
+  if (status.desired.main === 'stopped') return i18n('Start LND to run Mostro')
+  if (!status.started) return i18n('Waiting for LND to start')
+  return i18n('Waiting for LND to finish syncing')
+}
+
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting Mostro!'))
 
-  const lndStatus = (pick: (s: T.StatusInfo) => boolean) =>
-    utils.Watchable.combine(
-      effects,
-      [sdk.getStatus(effects, { packageId: 'lnd' })],
-      ([s]) => !!s?.started && pick(s),
-    )
-  const lndSynced = lndStatus(
-    (s) => s.health['sync-progress']?.result === 'success',
-  )
-  // Start once LND is synced; after that, restart only when LND stops, not when its sync dips.
+  const lndStatus = sdk.getStatus(effects, { packageId: 'lnd' })
+  const lndRunning = await utils.Watchable.combine(
+    effects,
+    [lndStatus],
+    ([status]) => Boolean(status?.started),
+  ).const()
+  const depResult = lndRunning ? await dependencies.check(effects) : null
+
+  // LND sync gates startup only; a sync dip alone never stops mostrod.
   if (
-    !(await lndStatus(() => true).const()) ||
-    !((await lndSynced.once()) || (await lndSynced.const()))
+    !depResult ||
+    !depResult.runningSatisfied('lnd') ||
+    !depResult.healthCheckSatisfied('lnd')
   ) {
+    if (lndRunning) {
+      void lndStatus
+        .waitFor(
+          (status) =>
+            !!status?.started &&
+            status.health[lndSyncCheck]?.result === 'success',
+        )
+        .then(() => {
+          if (effects.isInContext) effects.constRetry?.()
+        })
+        .catch((error) => {
+          if (effects.isInContext) console.error('LND sync watch failed', error)
+        })
+    }
+
     return sdk.Daemons.of(effects).addHealthCheck('lnd', {
       ready: {
         display: i18n('LND'),
-        fn: async () => {
-          const s = await sdk.getStatus(effects, { packageId: 'lnd' }).once()
-          return {
-            result: 'starting',
-            waiting: true,
-            message: !s
-              ? i18n('Install LND to run Mostro')
-              : s.desired.main === 'stopped'
-                ? i18n('Start LND to run Mostro')
-                : !s.started
-                  ? i18n('Waiting for LND to start')
-                  : i18n('Waiting for LND to finish syncing'),
-          }
-        },
+        fn: async () => ({
+          result: 'starting',
+          waiting: true,
+          message: lndWaitMessage(await lndStatus.once()),
+        }),
       },
       requires: [],
     })
   }
 
-  // LND is running and synced here, so this refuses only an LND outside the version range.
-  const depResult = await dependencies.check(effects)
-  depResult.throwIfNotSatisfied()
+  depResult.throwIfNotSatisfied('lnd')
 
   // LND's gRPC over the bridge — LND's StartOS-issued cert covers the bridge
   // address, so mostro pins it (read via the idmap mount) and connects there.
